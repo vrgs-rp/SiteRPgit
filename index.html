@@ -141,10 +141,10 @@ aside .wx:hover{opacity:1}
     <button class="alt" id="toRes">Ressources</button>
     <button class="alt" id="toStats">Statistiques</button>
     <button class="alt" id="logout">Se déconnecter</button>
-    <span class="hint">version 3 déc. (e)</span>
-    <section id="wishlist" aria-label="Wishlist">
+    <span class="hint">version 3 déc. (f)</span>
+    <section id="wishlist" aria-label="Wishlist" hidden>
       <h3>Wishlist</h3>
-      <select id="wRoom" aria-label="RP de la wishlist"></select>
+      <span class="hint" id="wRp"></span>
       <div id="wList"></div>
       <form id="wForm" hidden>
         <input id="wLeft" list="wNames" placeholder="Personnage 1" autocomplete="off">
@@ -353,7 +353,7 @@ async function start() {
   await sb.from('drafts').delete().lt('updated_at', new Date(Date.now() - 3 * DAY).toISOString());
   await loadRooms(); await loadBanners(); show('home');
 }
-function show(v) { ['home', 'room', 'banner', 'notes', 'stats', 'resources'].forEach(n => $(n + 'View').hidden = n !== v);
+function show(v) { ['home', 'room', 'banner', 'notes', 'stats', 'resources'].forEach(n => $(n + 'View').hidden = n !== v); $('wishlist').hidden = v !== 'room';
   [['toHome', 'home'], ['toBanners', 'banner'], ['toNotes', 'notes'], ['toStats', 'stats'], ['toRes', 'resources']].forEach(([id, n]) => $(id).classList.toggle('on', v === n)); scrollTo(0, 0); if (v === 'home') loadRooms(); if (v === 'notes') loadNotes(); if (v === 'stats') loadStats(); if (v === 'resources') loadResources(); }
 $('toHome').onclick = () => show('home');
 $('toBanners').onclick = () => show('banner');
@@ -372,10 +372,9 @@ async function loadRooms() {
   $('rooms').replaceChildren(...rooms.map(r => h('button', { className: 'room' + (room && room.id === r.id ? ' on' : ''), onclick: () => openRoom(r) }, r.title, ...(r.unread ? [h('span', { className: 'badge', textContent: r.unread })] : []))));
   $('homeCards').replaceChildren(...rooms.map(r => h('button', { className: 'card', onclick: () => openRoom(r) }, r.title, ...(r.unread ? [h('span', { className: 'badge', textContent: r.unread + ' nouveau' + (r.unread > 1 ? 'x' : '') })] : []))),
     h('button', { className: 'card alt', onclick: newRoom }, '+ Nouveau RP'), h('button', { className: 'card alt', onclick: () => show('notes') }, 'Notes'), h('button', { className: 'card alt', onclick: () => show('resources') }, 'Ressources'), h('button', { className: 'card alt', onclick: () => show('stats') }, 'Statistiques'));
-  for (const id of ['pRoom', 'bRoom', 'wRoom']) {
+  for (const id of ['pRoom', 'bRoom']) {
     const cur = $(id).value; $(id).replaceChildren(...rooms.map(r => new Option(r.title, r.id)), ...(id === 'bRoom' ? [new Option('Sans RP', '')] : [])); if (cur !== '') $(id).value = cur;
   }
-  if ($('wRoom').value !== wRoomLoaded) loadWishes();
 }
 async function newRoom() {
   const title = prompt('Nom du nouveau RP :'); if (!title) return;
@@ -393,7 +392,7 @@ async function openRoom(r) {
   $('pRoom').value = r.id; drawPicker(); show('room');
   const { data: rr } = await sb.from('room_reads').select('last_read_at').eq('room_id', r.id).maybeSingle();
   seenCut = rr ? rr.last_read_at : '1970-01-01';
-  loadMessages('last'); loadDraft(); loadRooms();
+  loadMessages('last'); loadDraft(); loadRooms(); loadWishes();
   liveSeen = new Set(); lastTotal = -1; subscribeRoom(r);
 }
 
@@ -726,10 +725,8 @@ $('rAdd').onclick = async () => {
 };
 
 // ---------- Wishlist ----------
-let wRoomLoaded = null;
 async function loadWishes() {
-  const rid = $('wRoom').value; wRoomLoaded = rid;
-  if (!rid) return $('wList').replaceChildren(h('p', { className: 'hint', textContent: 'Crée d’abord un RP.' }));
+  if (!room) return; const rid = room.id; $('wRp').textContent = room.title; $('wForm').hidden = true;
   const { data } = await sb.from('wishes').select('id,left_name,right_name').eq('room_id', rid).order('created_at');
   const list = data || [], names = [...new Set(list.flatMap(w => [w.left_name, w.right_name]))];
   const th = names.length ? ((await sb.rpc('wish_thumbs', { p_room: rid, p_names: names })).data || {}) : {};
@@ -740,19 +737,18 @@ async function loadWishes() {
     cell(w.right_name)))
     : [h('p', { className: 'hint', textContent: 'Aucun wish pour ce RP.' })]));
 }
-$('wRoom').onchange = loadWishes;
 $('wAdd').onclick = async () => {
   $('wForm').hidden = !$('wForm').hidden; if ($('wForm').hidden) return;
   $('wLeft').focus();
-  const { data } = await sb.rpc('character_stats', { p_room: $('wRoom').value || null });
+  const { data } = await sb.rpc('character_stats', { p_room: room.id });
   $('wNames').replaceChildren(...(data || []).map(c => new Option(c.name, c.name)));
 };
 $('wCancel').onclick = () => { $('wForm').hidden = true; };
 $('wForm').onsubmit = async e => {
   e.preventDefault();
   const left_name = $('wLeft').value.trim(), right_name = $('wRight').value.trim();
-  if (!$('wRoom').value || !left_name || !right_name) return toast('Choisis un RP et renseigne les deux personnages.');
-  const { error } = await sb.from('wishes').insert({ room_id: $('wRoom').value, left_name, right_name });
+  if (!room || !left_name || !right_name) return toast('Choisis un RP et renseigne les deux personnages.');
+  const { error } = await sb.from('wishes').insert({ room_id: room.id, left_name, right_name });
   if (error) return toast(error.message);
   $('wLeft').value = $('wRight').value = ''; $('wForm').hidden = true; loadWishes();
 };
