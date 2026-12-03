@@ -28,7 +28,7 @@ a{color:var(--link)}
 .hint{color:var(--muted);font-size:.9rem;margin:.2rem 0}
 #login{max-width:360px;margin:14vh auto;padding:1.5rem;display:grid;gap:.8rem;background:var(--panel);border:1px solid var(--line);border-radius:10px}
 #app{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
-aside{position:sticky;top:0;height:100vh;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:1.1rem 1rem;display:grid;gap:.5rem;align-content:start}
+aside{position:sticky;top:0;height:100vh;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:1.1rem 1rem;display:flex;flex-direction:column;gap:.5rem}
 aside button{width:100%;text-align:left}
 aside button.room{background:transparent;color:var(--text);border:1px solid transparent;font-weight:500}
 aside button.on,aside button.room.on{border-color:var(--link);background:rgba(111,195,192,.12)}
@@ -94,10 +94,19 @@ details.vars .stat{margin-top:.5rem}
 .charcard img{width:100%;height:110px;object-fit:contain;border-radius:4px}
 .charcard .ava{width:64px;height:64px;font-size:1.6rem}
 .charcard strong{font-family:Literata,Georgia,serif}
+#wishlist{margin-top:auto;border:1px solid var(--line);border-radius:6px;padding:.6rem;display:grid;gap:.5rem}
+#wishlist h3{margin:0;font-size:1rem;color:var(--gold)}
+#wishlist select,#wishlist input{font-size:.85rem;padding:.35rem .5rem}
+#wList{display:grid;gap:.3rem;max-height:28vh;overflow:auto}
+#wForm{display:grid;gap:.4rem}
+.wrow{display:grid;grid-template-columns:1fr 1fr auto;gap:.3rem;align-items:center}
+.wcell{display:flex;align-items:center;gap:.35rem;min-width:0;background:#121a1d;border:1px solid var(--line);border-radius:6px;padding:.25rem .4rem;font-size:.85rem;overflow-wrap:anywhere}
+.wcell img{width:24px;height:24px;border-radius:50%;object-fit:cover;object-position:top;flex:none}
+aside .wx{width:auto;padding:.1rem .45rem}
 @media(max-width:700px){
   #app,.compose{grid-template-columns:1fr}
-  aside{position:static;height:auto;display:flex;overflow-x:auto;align-items:center;border-right:0;border-bottom:1px solid var(--line)}
-  aside>*{flex:none;width:auto}#rooms{display:flex!important}.brand,.who{display:none}
+  aside{position:static;height:auto;display:flex;flex-direction:row;overflow-x:auto;align-items:center;border-right:0;border-bottom:1px solid var(--line)}
+  aside>*{flex:none;width:auto}#rooms{display:flex!important}.brand,.who,#wishlist{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -122,7 +131,19 @@ details.vars .stat{margin-top:.5rem}
     <button class="alt" id="toRes">Ressources</button>
     <button class="alt" id="toStats">Statistiques</button>
     <button class="alt" id="logout">Se déconnecter</button>
-    <span class="hint">version 28 nov. (c)</span>
+    <span class="hint">version 3 déc. (d)</span>
+    <section id="wishlist" aria-label="Wishlist">
+      <h3>Wishlist</h3>
+      <select id="wRoom" aria-label="RP de la wishlist"></select>
+      <div id="wList"></div>
+      <form id="wForm" hidden>
+        <input id="wLeft" list="wNames" placeholder="Personnage 1" autocomplete="off">
+        <input id="wRight" list="wNames" placeholder="Personnage 2" autocomplete="off">
+        <div class="row" style="margin:0"><button>Ajouter</button><button type="button" class="alt" id="wCancel">Annuler</button></div>
+      </form>
+      <datalist id="wNames"></datalist>
+      <button class="alt" id="wAdd" aria-label="Ajouter un wish" title="Ajouter un wish">+</button>
+    </section>
   </aside>
 
   <main id="homeView">
@@ -341,9 +362,10 @@ async function loadRooms() {
   $('rooms').replaceChildren(...rooms.map(r => h('button', { className: 'room' + (room && room.id === r.id ? ' on' : ''), onclick: () => openRoom(r) }, r.title, ...(r.unread ? [h('span', { className: 'badge', textContent: r.unread })] : []))));
   $('homeCards').replaceChildren(...rooms.map(r => h('button', { className: 'card', onclick: () => openRoom(r) }, r.title, ...(r.unread ? [h('span', { className: 'badge', textContent: r.unread + ' nouveau' + (r.unread > 1 ? 'x' : '') })] : []))),
     h('button', { className: 'card alt', onclick: newRoom }, '+ Nouveau RP'), h('button', { className: 'card alt', onclick: () => show('notes') }, 'Notes'), h('button', { className: 'card alt', onclick: () => show('resources') }, 'Ressources'), h('button', { className: 'card alt', onclick: () => show('stats') }, 'Statistiques'));
-  for (const id of ['pRoom', 'bRoom']) {
+  for (const id of ['pRoom', 'bRoom', 'wRoom']) {
     const cur = $(id).value; $(id).replaceChildren(...rooms.map(r => new Option(r.title, r.id)), ...(id === 'bRoom' ? [new Option('Sans RP', '')] : [])); if (cur !== '') $(id).value = cur;
   }
+  if ($('wRoom').value !== wRoomLoaded) loadWishes();
 }
 async function newRoom() {
   const title = prompt('Nom du nouveau RP :'); if (!title) return;
@@ -691,6 +713,36 @@ $('rAdd').onclick = async () => {
   const { error } = await sb.from('resources').insert({ kind, title, url, room_id: $('rRoom').value || null });
   if (error) return toast(error.message);
   $('rTitle').value = $('rUrl').value = ''; loadResources();
+};
+
+// ---------- Wishlist ----------
+let wRoomLoaded = null;
+async function loadWishes() {
+  const rid = $('wRoom').value; wRoomLoaded = rid;
+  if (!rid) return $('wList').replaceChildren(h('p', { className: 'hint', textContent: 'Crée d’abord un RP.' }));
+  const { data } = await sb.from('wishes').select('id,left_name,right_name').eq('room_id', rid).order('created_at');
+  const list = data || [], names = [...new Set(list.flatMap(w => [w.left_name, w.right_name]))];
+  const th = names.length ? ((await sb.rpc('wish_thumbs', { p_room: rid, p_names: names })).data || {}) : {};
+  const cell = n => h('div', { className: 'wcell', title: n }, ...(th[n] ? [h('img', { src: sb.storage.from('images').getPublicUrl(th[n]).data.publicUrl, alt: '' })] : []), h('span', { textContent: n }));
+  $('wList').replaceChildren(...(list.length ? list.map(w => h('div', { className: 'wrow' }, cell(w.left_name), cell(w.right_name),
+    h('button', { className: 'alt danger wx', textContent: '✕', title: 'Retirer ce wish', ariaLabel: 'Retirer ce wish', onclick: async () => { if (confirm('Retirer ce wish ?')) { await sb.from('wishes').delete().eq('id', w.id); loadWishes(); } } })))
+    : [h('p', { className: 'hint', textContent: 'Aucun wish pour ce RP.' })]));
+}
+$('wRoom').onchange = loadWishes;
+$('wAdd').onclick = async () => {
+  $('wForm').hidden = !$('wForm').hidden; if ($('wForm').hidden) return;
+  $('wLeft').focus();
+  const { data } = await sb.rpc('character_stats', { p_room: $('wRoom').value || null });
+  $('wNames').replaceChildren(...(data || []).map(c => new Option(c.name, c.name)));
+};
+$('wCancel').onclick = () => { $('wForm').hidden = true; };
+$('wForm').onsubmit = async e => {
+  e.preventDefault();
+  const left_name = $('wLeft').value.trim(), right_name = $('wRight').value.trim();
+  if (!$('wRoom').value || !left_name || !right_name) return toast('Choisis un RP et renseigne les deux personnages.');
+  const { error } = await sb.from('wishes').insert({ room_id: $('wRoom').value, left_name, right_name });
+  if (error) return toast(error.message);
+  $('wLeft').value = $('wRight').value = ''; $('wForm').hidden = true; loadWishes();
 };
 
 // ---------- Suppression d'un RP (administrateur uniquement, vérifié côté base) ----------
